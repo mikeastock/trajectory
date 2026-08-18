@@ -1,5 +1,5 @@
 // src/python-cli.ts
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync as readFileSync2, writeFileSync } from "node:fs";
 
 // src/types.ts
 class NormalizationError extends Error {
@@ -1013,101 +1013,16 @@ var grokBuildAdapter = {
     const diagnostics = [];
     const events = [];
     let model;
-    for (const { value: row, line, byteOffset } of parseJsonLines(transcript, diagnostics)) {
-      const recordType = row.type;
-      if (typeof recordType === "string" && TRANSPORT_TYPES3.has(recordType)) {
-        continue;
-      }
-      let componentIndex = 0;
-      const emit = (event) => {
-        events.push({
-          ...event,
-          sourceOffset: byteOffset,
-          sourceAnchorKind: "byte",
-          sourceSequence: line - 1,
-          componentIndex: componentIndex++,
-          inputLine: line
-        });
-      };
-      if (recordType === "user") {
-        if (typeof row.synthetic_reason === "string" && row.synthetic_reason) {
-          diagnostics.push({
-            code: "injected_context_dropped",
-            message: `Dropped Grok Build injected user content on line ${line}.`,
-            inputLine: line
-          });
-          continue;
-        }
-        emit({
-          type: "message",
-          role: "user",
-          content: blocksText(row.content)
-        });
-        continue;
-      }
-      if (recordType === "reasoning") {
-        const content = blocksText(row.summary);
-        if (!content)
-          continue;
-        emit({
-          type: "reasoning",
-          content,
-          ...typeof row.id === "string" && row.id ? { sourceRecordId: row.id } : {}
-        });
-        continue;
-      }
-      if (recordType === "assistant") {
-        const rowModel = nonemptyString3(row.model_id);
-        if (model === undefined && rowModel)
-          model = rowModel;
-        const content = typeof row.content === "string" ? row.content : "";
-        if (content) {
-          emit({
-            type: "message",
-            role: "assistant",
-            content,
-            ...rowModel ? { model: rowModel } : {}
-          });
-        }
-        const toolCalls = Array.isArray(row.tool_calls) ? row.tool_calls : [];
-        for (const call of toolCalls) {
-          if (!isObject(call))
-            continue;
-          emit({
-            type: "tool_call",
-            args: toolArgs(call.arguments),
-            ...typeof call.id === "string" && call.id ? { id: call.id } : {},
-            ...typeof call.name === "string" && call.name ? { name: call.name } : {},
-            ...rowModel ? { model: rowModel } : {}
-          });
-        }
-        continue;
-      }
-      if (recordType === "tool_result") {
-        emit({
-          type: "tool_result",
-          content: toolResultContent2(row.content, row.images),
-          ...typeof row.tool_call_id === "string" && row.tool_call_id ? { callId: row.tool_call_id } : {}
-        });
-        continue;
-      }
-      if (recordType === "backend_tool_call") {
-        const kind = isObject(row.kind) ? row.kind : {};
-        const id = nonemptyString3(kind.call_id) ?? nonemptyString3(kind.id);
-        const name = nonemptyString3(kind.name) ?? nonemptyString3(kind.tool_type);
-        const args = kind.input !== undefined ? toolArgs(kind.input) : jsonString(kind.action);
-        emit({
-          type: "tool_call",
-          args,
-          ...id ? { id } : {},
-          ...name ? { name } : {}
-        });
-        continue;
-      }
-      diagnostics.push({
-        code: "noise_record_dropped",
-        message: `Skipped unsupported Grok Build row on line ${line}.`,
-        inputLine: line
+    const parts = splitTranscript(transcript);
+    decodeChatHistory(parts.chat, events, diagnostics, (value) => {
+      if (model === undefined)
+        model = value;
+    });
+    const hasAssistantRole = events.some((event) => event.type === "message" && event.role === "assistant" || event.type === "tool_call");
+    if (!hasAssistantRole && parts.updates) {
+      decodeUpdates(parts.updates, events, diagnostics, (value) => {
+        if (model === undefined)
+          model = value;
       });
     }
     return {
@@ -1120,6 +1035,278 @@ var grokBuildAdapter = {
     };
   }
 };
+function splitTranscript(transcript) {
+  const trimmed = transcript.trim();
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (isObject(parsed) && typeof parsed.chat_history === "string") {
+        return {
+          chat: parsed.chat_history,
+          ...typeof parsed.updates === "string" ? { updates: parsed.updates } : {}
+        };
+      }
+    } catch {}
+  }
+  return { chat: transcript };
+}
+function decodeChatHistory(transcript, events, diagnostics, noteModel) {
+  for (const { value: row, line, byteOffset } of parseJsonLines(transcript, diagnostics)) {
+    const recordType = row.type;
+    if (typeof recordType === "string" && TRANSPORT_TYPES3.has(recordType)) {
+      continue;
+    }
+    let componentIndex = 0;
+    const emit = (event) => {
+      events.push({
+        ...event,
+        sourceOffset: byteOffset,
+        sourceAnchorKind: "byte",
+        sourceSequence: line - 1,
+        componentIndex: componentIndex++,
+        inputLine: line
+      });
+    };
+    if (recordType === "user") {
+      if (typeof row.synthetic_reason === "string" && row.synthetic_reason) {
+        diagnostics.push({
+          code: "injected_context_dropped",
+          message: `Dropped Grok Build injected user content on line ${line}.`,
+          inputLine: line
+        });
+        continue;
+      }
+      emit({
+        type: "message",
+        role: "user",
+        content: blocksText(row.content)
+      });
+      continue;
+    }
+    if (recordType === "reasoning") {
+      const content = blocksText(row.summary);
+      if (!content)
+        continue;
+      emit({
+        type: "reasoning",
+        content,
+        ...typeof row.id === "string" && row.id ? { sourceRecordId: row.id } : {}
+      });
+      continue;
+    }
+    if (recordType === "assistant") {
+      const rowModel = nonemptyString3(row.model_id);
+      if (rowModel)
+        noteModel(rowModel);
+      const content = typeof row.content === "string" ? row.content : "";
+      if (content) {
+        emit({
+          type: "message",
+          role: "assistant",
+          content,
+          ...rowModel ? { model: rowModel } : {}
+        });
+      }
+      const toolCalls = Array.isArray(row.tool_calls) ? row.tool_calls : [];
+      for (const call of toolCalls) {
+        if (!isObject(call))
+          continue;
+        emit({
+          type: "tool_call",
+          args: toolArgs(call.arguments),
+          ...typeof call.id === "string" && call.id ? { id: call.id } : {},
+          ...typeof call.name === "string" && call.name ? { name: call.name } : {},
+          ...rowModel ? { model: rowModel } : {}
+        });
+      }
+      continue;
+    }
+    if (recordType === "tool_result") {
+      emit({
+        type: "tool_result",
+        content: toolResultContent2(row.content, row.images),
+        ...typeof row.tool_call_id === "string" && row.tool_call_id ? { callId: row.tool_call_id } : {}
+      });
+      continue;
+    }
+    if (recordType === "backend_tool_call") {
+      const kind = isObject(row.kind) ? row.kind : {};
+      const id = nonemptyString3(kind.call_id) ?? nonemptyString3(kind.id);
+      const name = nonemptyString3(kind.name) ?? nonemptyString3(kind.tool_type);
+      const args = kind.input !== undefined ? toolArgs(kind.input) : jsonString(kind.action);
+      emit({
+        type: "tool_call",
+        args,
+        ...id ? { id } : {},
+        ...name ? { name } : {}
+      });
+      continue;
+    }
+    diagnostics.push({
+      code: "noise_record_dropped",
+      message: `Skipped unsupported Grok Build row on line ${line}.`,
+      inputLine: line
+    });
+  }
+}
+function decodeUpdates(transcript, events, diagnostics, noteModel) {
+  let ordinal = 0;
+  let producedAssistant = false;
+  let pending;
+  const lastAgentResult = [];
+  const emit = (event) => {
+    events.push({
+      ...event,
+      sourceOffset: ordinal,
+      sourceAnchorKind: "ordinal",
+      sourceSequence: ordinal,
+      componentIndex: 0
+    });
+    ordinal += 1;
+    if (event.type === "message" && event.role === "assistant" || event.type === "tool_call") {
+      producedAssistant = true;
+    }
+  };
+  const flushPending = () => {
+    if (!pending || !pending.text.trim()) {
+      pending = undefined;
+      return;
+    }
+    if (pending.kind === "thought") {
+      emit({
+        type: "reasoning",
+        content: pending.text,
+        ...pending.timestamp ? { timestamp: pending.timestamp } : {}
+      });
+    } else {
+      emit({
+        type: "message",
+        role: "assistant",
+        content: pending.text,
+        ...pending.timestamp ? { timestamp: pending.timestamp } : {}
+      });
+    }
+    pending = undefined;
+  };
+  const appendChunk = (kind, text, timestamp) => {
+    if (!text)
+      return;
+    if (pending && pending.kind === kind) {
+      pending.text += text;
+      return;
+    }
+    flushPending();
+    pending = { kind, text, ...timestamp ? { timestamp } : {} };
+  };
+  for (const { value: row, line } of parseJsonLines(transcript, diagnostics)) {
+    const params = isObject(row.params) ? row.params : {};
+    const update = isObject(params.update) ? params.update : undefined;
+    if (!update) {
+      diagnostics.push({
+        code: "noise_record_dropped",
+        message: `Skipped unsupported Grok Build update on line ${line}.`,
+        inputLine: line
+      });
+      continue;
+    }
+    const kind = update.sessionUpdate;
+    const timestamp = parseTimestamp(row.timestamp);
+    const meta = isObject(update._meta) ? update._meta : {};
+    const rowModel = nonemptyString3(meta.modelId) ?? nonemptyString3(update.model);
+    if (rowModel)
+      noteModel(rowModel);
+    if (kind === "agent_thought_chunk") {
+      appendChunk("thought", chunkText(update.content), timestamp);
+      continue;
+    }
+    if (kind === "agent_message_chunk") {
+      appendChunk("message", chunkText(update.content), timestamp);
+      continue;
+    }
+    flushPending();
+    if (kind === "tool_call" || kind === "tool_call_update") {
+      const id = nonemptyString3(update.toolCallId);
+      if (kind === "tool_call") {
+        emit({
+          type: "tool_call",
+          args: toolArgs(update.rawInput ?? {}),
+          ...id ? { id } : {},
+          name: toolName(update),
+          ...timestamp ? { timestamp } : {}
+        });
+      }
+      if (update.rawOutput !== undefined) {
+        emit({
+          type: "tool_result",
+          content: rawOutputText(update.rawOutput),
+          ...id ? { callId: id } : {},
+          ...update.status === "failed" ? { ok: false } : {},
+          ...update.status === "completed" ? { ok: true } : {},
+          ...timestamp ? { timestamp } : {}
+        });
+      }
+      continue;
+    }
+    if (kind === "subagent_finished") {
+      const output = nonemptyString3(update.output);
+      if (output) {
+        emit({
+          type: "message",
+          role: "assistant",
+          content: output,
+          ...timestamp ? { timestamp } : {}
+        });
+      }
+      continue;
+    }
+    if (kind === "turn_completed") {
+      const result = nonemptyString3(update.agent_result);
+      if (result)
+        lastAgentResult.push({ text: result, ...timestamp ? { timestamp } : {} });
+      continue;
+    }
+  }
+  flushPending();
+  if (!producedAssistant) {
+    for (const result of lastAgentResult) {
+      emit({
+        type: "message",
+        role: "assistant",
+        content: result.text,
+        ...result.timestamp ? { timestamp: result.timestamp } : {}
+      });
+    }
+  }
+}
+function chunkText(content) {
+  if (isObject(content) && typeof content.text === "string")
+    return content.text;
+  return blocksText(content);
+}
+function toolName(update) {
+  const meta = isObject(update._meta) ? update._meta : {};
+  return nonemptyString3(meta["x.ai/tool"]) ?? nonemptyString3(update.kind) ?? nonemptyString3(update.title) ?? "tool";
+}
+function rawOutputText(raw) {
+  if (typeof raw === "string")
+    return raw;
+  if (!isObject(raw))
+    return jsonString(raw);
+  for (const key of [
+    "output",
+    "FileContent",
+    "stdout",
+    "text",
+    "Content",
+    "message",
+    "error"
+  ]) {
+    const value = raw[key];
+    if (typeof value === "string" && value)
+      return value;
+  }
+  return jsonString(raw);
+}
 function nonemptyString3(value) {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
@@ -3253,6 +3440,7 @@ async function listDroidTrajectories(root) {
 }
 
 // src/adapters/grok-build/list.ts
+import { readFileSync } from "node:fs";
 import { homedir as homedir5 } from "node:os";
 import { join as join6 } from "node:path";
 async function listGrokBuildTrajectories(root) {
@@ -3267,11 +3455,44 @@ async function listGrokBuildTrajectories(root) {
         continue;
       const path = join6(projectPath, session.name, "chat_history.jsonl");
       const listing = listingFromFile(session.name, path);
-      if (listing && (listing.sizeBytes ?? 0) > 0)
-        items.push(listing);
+      if (!listing || (listing.sizeBytes ?? 0) === 0)
+        continue;
+      if (isUnstartedStub(path))
+        continue;
+      items.push(listing);
     }
   }
   return sortListings(items);
+}
+function isUnstartedStub(path) {
+  let text;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    return false;
+  }
+  let hasRealUser = false;
+  let hasAssistant = false;
+  for (const line of text.split(`
+`)) {
+    if (!line.trim())
+      continue;
+    let row;
+    try {
+      row = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!row || typeof row !== "object" || Array.isArray(row))
+      continue;
+    const record = row;
+    if (record.type === "assistant")
+      hasAssistant = true;
+    if (record.type === "user" && !(typeof record.synthetic_reason === "string" && record.synthetic_reason)) {
+      hasRealUser = true;
+    }
+  }
+  return !hasRealUser && !hasAssistant;
 }
 
 // src/adapters/deepagents/list.ts
@@ -3620,7 +3841,7 @@ function isPartialTranscript(input) {
 // src/python-cli.ts
 var PROTOCOL_VERSION = 1;
 async function main() {
-  const request = parseRequest(readFileSync(0, "utf8"));
+  const request = parseRequest(readFileSync2(0, "utf8"));
   const results = [];
   for (const input of request.requests) {
     try {

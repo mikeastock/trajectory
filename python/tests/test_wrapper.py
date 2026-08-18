@@ -36,6 +36,7 @@ FIXTURES = (
     ("gemini-cli", "gemini-cli/cleanup", "input.json"),
     ("grok-build", "grok-build/tool-calls", "input.jsonl"),
     ("grok-build", "grok-build/cleanup", "input.jsonl"),
+    ("grok-build", "grok-build/unflushed-turn", "input.json"),
     ("hermes", "hermes/tool-calls", "input.json"),
     ("hermes", "hermes/cleanup", "input.json"),
     ("letta-code", "letta-code/tool-calls", "input.jsonl"),

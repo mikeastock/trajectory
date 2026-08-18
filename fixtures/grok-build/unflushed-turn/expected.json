@@ -1,0 +1,54 @@
+{
+  "records": [
+    {
+      "role": "meta",
+      "source": "grok-build"
+    },
+    {
+      "role": "user",
+      "content": "Fix the failing test.",
+      "timestamp": "2026-08-01T12:00:00.000Z"
+    },
+    {
+      "role": "reasoning",
+      "content": "I should inspect the test.",
+      "timestamp": "2026-08-01T12:00:01.000Z"
+    },
+    {
+      "role": "assistant",
+      "content": "Running the test.",
+      "timestamp": "2026-08-01T12:00:02.000Z"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "name": "bash",
+          "args": "{\"command\":\"bun test\"}"
+        }
+      ],
+      "timestamp": "2026-08-01T12:00:03.000Z"
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_1",
+      "content": "1 failed",
+      "ok": true,
+      "timestamp": "2026-08-01T12:00:04.000Z"
+    }
+  ],
+  "diagnostics": [
+    {
+      "code": "injected_context_dropped",
+      "message": "Dropped Grok Build injected user content on line 2.",
+      "inputLine": 2
+    },
+    {
+      "code": "timestamps_interpolated",
+      "message": "Interpolated timestamps for 1 normalized records.",
+      "count": 1
+    }
+  ]
+}

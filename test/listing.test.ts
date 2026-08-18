@@ -118,6 +118,12 @@ beforeAll(() => {
   mkdirSync(grokEmpty, { recursive: true });
   writeFileSync(join(grokEmpty, "chat_history.jsonl"), "");
   writeFileSync(join(grokSession, "events.jsonl"), `{"type":"turn_started"}\n`);
+  const grokStubDir = join(base, "grok", "%2Ftmp%2Fdemo", "sess-stub");
+  mkdirSync(grokStubDir, { recursive: true });
+  writeFileSync(
+    join(grokStubDir, "chat_history.jsonl"),
+    `{"type":"system","content":"You are Grok."}\n{"type":"user","content":[{"type":"text","text":"reminder"}],"synthetic_reason":"system_reminder"}\n`,
+  );
 
   // openhands: one directory per session.
   mkdirSync(join(base, "openhands", "sess-1"), { recursive: true });
@@ -252,6 +258,7 @@ describe("listTrajectories", () => {
       root: join(base, "grok"),
     });
     expect(result.items.map((item) => item.id)).toEqual(["sess-new", "sess-old"]);
+    expect(result.items.some((item) => item.id === "sess-stub")).toBe(false);
     expect(result.items[0]?.path.endsWith("chat_history.jsonl")).toBe(true);
     expect(result.items[0]?.updatedAt).toBe("2026-07-03T10:00:00.000Z");
   });

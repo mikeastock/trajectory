@@ -95,12 +95,16 @@ The Grok Build adapter was checked on 2026-08-18 against the complete local
 payloads, paths, or identifiers. The accepted input is each session's
 `chat_history.jsonl`; `events.jsonl` and other sidecars were not decoded.
 
-- 5,464 nonempty `chat_history.jsonl` files were enumerated.
-- 858 normalized successfully (128,934 records). 4,606 failed strict
-  whole-transcript validation as expected: 4,596 `missing_user_records` and
-  10 `missing_assistant_records`. The missing-user failures are injected-only
-  or assistant-only helper sessions after `synthetic_reason` user rows are
-  dropped; they are not decoder errors.
+- 5,495 nonempty `chat_history.jsonl` files were enumerated on 2026-08-18.
+- 4,613 were never-started `grok-build-plan` stubs (`system` plus one
+  `system_reminder` user). Listing now skips those, matching empty-log
+  omission on other sources.
+- The remaining 10 `missing_assistant_records` cases had a real user turn
+  whose assistant/tool stream lived only in sibling `updates.jsonl` because
+  `chat_history.jsonl` was never flushed. The adapter now accepts an optional
+  `{chat_history, updates}` envelope and reconstructs that stream when the
+  chat log has no assistant or tool-call rows. Abandoned or cancelled turns
+  with no assistant payload still fail whole-transcript validation.
 - Successful sessions produced `user`, `assistant`, `reasoning`, and `tool`
   records. Native `tool_calls[].id` values linked to `tool_result.tool_call_id`
   with no `orphan_tool_result` or `tool_call_id_synthesized` diagnostics.

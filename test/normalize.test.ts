@@ -25,6 +25,7 @@ const fixtures = [
   { source: "gemini-cli", name: "gemini-cli/cleanup" },
   { source: "grok-build", name: "grok-build/tool-calls" },
   { source: "grok-build", name: "grok-build/cleanup" },
+  { source: "grok-build", name: "grok-build/unflushed-turn" },
   { source: "hermes", name: "hermes/tool-calls" },
   { source: "hermes", name: "hermes/cleanup" },
   { source: "letta-code", name: "letta-code/tool-calls" },
@@ -61,7 +62,8 @@ describe("golden fixtures", () => {
         fixture.source === "openhands" ||
           fixture.source === "hermes" ||
           fixture.source === "gemini-cli" ||
-          fixture.source === "opencode"
+          fixture.source === "opencode" ||
+          fixture.name === "grok-build/unflushed-turn"
           ? "input.json"
           : "input.jsonl",
       );

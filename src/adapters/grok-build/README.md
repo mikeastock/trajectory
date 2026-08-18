@@ -1,12 +1,18 @@
 # grok-build
 
 Grok Build stores one session per directory under
-`~/.grok/sessions/<escaped-cwd>/<sessionId>/`. Pass the complete
-`chat_history.jsonl` file contents as the `transcript` to
-`normalizeTranscript({ source: "grok-build", transcript })`.
+`~/.grok/sessions/<escaped-cwd>/<sessionId>/`. Pass either the complete
+`chat_history.jsonl` file contents, or a JSON envelope:
 
-The adapter does not read `events.jsonl`, `summary.json`, or other sidecar
-files. Those are harness telemetry and listing/assembly remain caller work.
+```json
+{ "chat_history": "<jsonl>", "updates": "<jsonl>" }
+```
+
+to `normalizeTranscript({ source: "grok-build", transcript })`.
+
+The adapter does not read the filesystem. Locating `updates.jsonl` and
+assembling the envelope remains caller work. `events.jsonl` and
+`summary.json` are harness telemetry and are not part of the contract.
 
 ## Decoding
 
@@ -29,6 +35,15 @@ files. Those are harness telemetry and listing/assembly remain caller work.
   `kind.tool_type`.
 - `system` rows are the session system prompt and are dropped as transport.
 - Unsupported row types produce `noise_record_dropped`.
+- When `chat_history.jsonl` has no assistant or tool-call rows, an optional
+  `updates` JSONL is replayed: `agent_thought_chunk` / `agent_message_chunk`
+  coalesce into reasoning and assistant prose, `tool_call` /
+  `tool_call_update` become linked calls and results, and
+  `subagent_finished.output` or `turn_completed.agent_result` fill a missing
+  assistant turn. Hook and workflow updates are ignored.
+
+Never-started plan stubs (`system` plus an injected `system_reminder` user,
+no assistant) cannot form a trajectory. Listing skips them.
 
 `chat_history.jsonl` has no per-row timestamps and no working-directory field.
 The shared core synthesizes timestamps. `model_id` from the first assistant
@@ -37,6 +52,6 @@ row is recorded on session metadata when present.
 ## Listing
 
 `listTrajectories({ source: "grok-build" })` scans
-`~/.grok/sessions/*/*/chat_history.jsonl` and skips empty files. The listing
-id is the session directory name. Listing is separate from normalization; the
-adapter itself never reads the filesystem.
+`~/.grok/sessions/*/*/chat_history.jsonl` and skips empty files and
+never-started stubs. The listing id is the session directory name. Listing is
+separate from normalization; the adapter itself never reads the filesystem.
