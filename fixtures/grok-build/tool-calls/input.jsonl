@@ -1,0 +1,5 @@
+{"type":"user","content":[{"type":"text","text":"List files in the current directory."}]}
+{"type":"reasoning","id":"rs_1","summary":[{"type":"text","text":"I need to list the files."}],"encrypted_content":"enc","status":"completed"}
+{"type":"assistant","content":"","tool_calls":[{"id":"call_1","name":"bash","arguments":"{\"command\":\"ls\"}"}],"model_id":"grok-4","model_fingerprint":"fp","reasoning_effort":"high"}
+{"type":"tool_result","tool_call_id":"call_1","content":"file1.txt\nfile2.txt"}
+{"type":"assistant","content":"The directory contains file1.txt and file2.txt.","model_id":"grok-4","model_fingerprint":"fp","reasoning_effort":"high"}

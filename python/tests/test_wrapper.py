@@ -34,6 +34,8 @@ FIXTURES = (
     ("droid", "droid/happy-path", "input.jsonl"),
     ("gemini-cli", "gemini-cli/tool-calls", "input.json"),
     ("gemini-cli", "gemini-cli/cleanup", "input.json"),
+    ("grok-build", "grok-build/tool-calls", "input.jsonl"),
+    ("grok-build", "grok-build/cleanup", "input.jsonl"),
     ("hermes", "hermes/tool-calls", "input.json"),
     ("hermes", "hermes/cleanup", "input.json"),
     ("letta-code", "letta-code/tool-calls", "input.jsonl"),

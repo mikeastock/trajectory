@@ -23,6 +23,8 @@ const fixtures = [
   { source: "droid", name: "droid/happy-path" },
   { source: "gemini-cli", name: "gemini-cli/tool-calls" },
   { source: "gemini-cli", name: "gemini-cli/cleanup" },
+  { source: "grok-build", name: "grok-build/tool-calls" },
+  { source: "grok-build", name: "grok-build/cleanup" },
   { source: "hermes", name: "hermes/tool-calls" },
   { source: "hermes", name: "hermes/cleanup" },
   { source: "letta-code", name: "letta-code/tool-calls" },

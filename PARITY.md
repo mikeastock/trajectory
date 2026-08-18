@@ -88,6 +88,33 @@ implemented against the `hermes-agent` reference implementation
 (`hermes_state.py` `append_message`/`get_messages` and the `run_agent.py`
 session-flush path) and is covered by sanitized fixtures.
 
+## Grok Build adapter
+
+The Grok Build adapter was checked on 2026-08-18 against the complete local
+`~/.grok/sessions` tree without printing or retaining transcript content, tool
+payloads, paths, or identifiers. The accepted input is each session's
+`chat_history.jsonl`; `events.jsonl` and other sidecars were not decoded.
+
+- 5,464 nonempty `chat_history.jsonl` files were enumerated.
+- 858 normalized successfully (128,934 records). 4,606 failed strict
+  whole-transcript validation as expected: 4,596 `missing_user_records` and
+  10 `missing_assistant_records`. The missing-user failures are injected-only
+  or assistant-only helper sessions after `synthetic_reason` user rows are
+  dropped; they are not decoder errors.
+- Successful sessions produced `user`, `assistant`, `reasoning`, and `tool`
+  records. Native `tool_calls[].id` values linked to `tool_result.tool_call_id`
+  with no `orphan_tool_result` or `tool_call_id_synthesized` diagnostics.
+  One `duplicate_tool_result` diagnostic appeared. Default bounds produced
+  `tool_result_truncated` and a small number of `tool_arguments_truncated`
+  diagnostics. Timestamps were synthesized because the native chat log has
+  none.
+- The corpus exercised `system` transport rows, `reasoning` summaries with
+  encrypted blobs, assistant JSON-string `arguments`, `backend_tool_call`
+  (`web_search` / `x_search`), and `synthetic_reason` injected user rows.
+
+Sanitized synthetic fixtures cover the happy path and cleanup cases. No real
+transcript content was retained.
+
 ## OpenClaw adapter
 
 The local OpenClaw session store (`agents/main/sessions`) was empty on this

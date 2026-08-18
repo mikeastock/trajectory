@@ -86,6 +86,7 @@ and is empty when the transcript required no recoverable cleanup.
 | [`cursor`](src/adapters/cursor/) | Cursor role/message content-block JSONL capture | `cursor` |
 | [`droid`](src/adapters/droid/) | Native Droid session JSONL | `droid` |
 | [`gemini-cli`](src/adapters/gemini-cli/) | Native Gemini CLI whole-session JSON | `gemini-cli` |
+| [`grok-build`](src/adapters/grok-build/) | Native Grok Build `chat_history.jsonl` | `grok-build` |
 | [`hermes`](src/adapters/hermes/) | Session-store message-row array or a `{ "session": {...}, "messages": [...] }` envelope | `hermes` |
 | [`letta-code`](src/adapters/letta-code/) | Letta Code client `transcript.jsonl` | `letta-code` |
 | [`omp`](src/adapters/omp/) | Native OMP (Oh My Pi) coding-agent session JSONL (pi-agent session format) | `omp` |

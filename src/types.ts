@@ -8,6 +8,7 @@ export type TrajectorySource =
   | "cursor"
   | "droid"
   | "gemini-cli"
+  | "grok-build"
   | "hermes"
   | "letta-code"
   | "omp"

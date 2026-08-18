@@ -1,0 +1,8 @@
+{not-json
+{"type":"system","content":"You are Grok."}
+{"type":"user","content":[{"type":"text","text":"project rules"}],"synthetic_reason":"project_instructions"}
+{"type":"user","content":[{"type":"text","text":"Run the failing command."},{"type":"image","url":"https://example.test/a.png"}]}
+{"type":"assistant","content":"","tool_calls":[{"id":"call_err","name":"bash","arguments":"{\"command\":\"false\"}"}],"model_id":"grok-4","model_fingerprint":"fp","reasoning_effort":"low"}
+{"type":"future_row","ignored":true}
+{"type":"backend_tool_call","kind":{"tool_type":"web_search","id":"backend_1","status":"completed","action":{"query":"docs"}}}
+{"type":"tool_result","tool_call_id":"call_err","content":"command failed","images":[{"type":"image","url":"https://example.test/out.png"}]}

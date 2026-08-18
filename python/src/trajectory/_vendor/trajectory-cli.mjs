@@ -1005,6 +1005,148 @@ function invalidGeminiTranscript() {
   return new NormalizationError("invalid_input", "Gemini CLI transcript must be one native session JSON document with a messages array.");
 }
 
+// src/adapters/grok-build/index.ts
+var TRANSPORT_TYPES3 = new Set(["system"]);
+var grokBuildAdapter = {
+  source: "grok-build",
+  decode(transcript) {
+    const diagnostics = [];
+    const events = [];
+    let model;
+    for (const { value: row, line, byteOffset } of parseJsonLines(transcript, diagnostics)) {
+      const recordType = row.type;
+      if (typeof recordType === "string" && TRANSPORT_TYPES3.has(recordType)) {
+        continue;
+      }
+      let componentIndex = 0;
+      const emit = (event) => {
+        events.push({
+          ...event,
+          sourceOffset: byteOffset,
+          sourceAnchorKind: "byte",
+          sourceSequence: line - 1,
+          componentIndex: componentIndex++,
+          inputLine: line
+        });
+      };
+      if (recordType === "user") {
+        if (typeof row.synthetic_reason === "string" && row.synthetic_reason) {
+          diagnostics.push({
+            code: "injected_context_dropped",
+            message: `Dropped Grok Build injected user content on line ${line}.`,
+            inputLine: line
+          });
+          continue;
+        }
+        emit({
+          type: "message",
+          role: "user",
+          content: blocksText(row.content)
+        });
+        continue;
+      }
+      if (recordType === "reasoning") {
+        const content = blocksText(row.summary);
+        if (!content)
+          continue;
+        emit({
+          type: "reasoning",
+          content,
+          ...typeof row.id === "string" && row.id ? { sourceRecordId: row.id } : {}
+        });
+        continue;
+      }
+      if (recordType === "assistant") {
+        const rowModel = nonemptyString3(row.model_id);
+        if (model === undefined && rowModel)
+          model = rowModel;
+        const content = typeof row.content === "string" ? row.content : "";
+        if (content) {
+          emit({
+            type: "message",
+            role: "assistant",
+            content,
+            ...rowModel ? { model: rowModel } : {}
+          });
+        }
+        const toolCalls = Array.isArray(row.tool_calls) ? row.tool_calls : [];
+        for (const call of toolCalls) {
+          if (!isObject(call))
+            continue;
+          emit({
+            type: "tool_call",
+            args: toolArgs(call.arguments),
+            ...typeof call.id === "string" && call.id ? { id: call.id } : {},
+            ...typeof call.name === "string" && call.name ? { name: call.name } : {},
+            ...rowModel ? { model: rowModel } : {}
+          });
+        }
+        continue;
+      }
+      if (recordType === "tool_result") {
+        emit({
+          type: "tool_result",
+          content: toolResultContent2(row.content, row.images),
+          ...typeof row.tool_call_id === "string" && row.tool_call_id ? { callId: row.tool_call_id } : {}
+        });
+        continue;
+      }
+      if (recordType === "backend_tool_call") {
+        const kind = isObject(row.kind) ? row.kind : {};
+        const id = nonemptyString3(kind.call_id) ?? nonemptyString3(kind.id);
+        const name = nonemptyString3(kind.name) ?? nonemptyString3(kind.tool_type);
+        const args = kind.input !== undefined ? toolArgs(kind.input) : jsonString(kind.action);
+        emit({
+          type: "tool_call",
+          args,
+          ...id ? { id } : {},
+          ...name ? { name } : {}
+        });
+        continue;
+      }
+      diagnostics.push({
+        code: "noise_record_dropped",
+        message: `Skipped unsupported Grok Build row on line ${line}.`,
+        inputLine: line
+      });
+    }
+    return {
+      events,
+      context: {
+        source: "grok-build",
+        ...model ? { model } : {}
+      },
+      diagnostics
+    };
+  }
+};
+function nonemptyString3(value) {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+function toolArgs(value) {
+  if (typeof value === "string") {
+    try {
+      const parsed = JSON.parse(value);
+      if (isObject(parsed))
+        return jsonString(parsed);
+    } catch {}
+    return value;
+  }
+  return jsonString(value);
+}
+function toolResultContent2(content, images) {
+  const text = typeof content === "string" ? content : blocksText(content);
+  if (!Array.isArray(images) || images.length === 0)
+    return text;
+  const markers = images.filter((image) => isObject(image) && image.type === "image").map(() => "[image]");
+  if (markers.length === 0)
+    return text;
+  return text ? `${text}
+${markers.join(`
+`)}` : markers.join(`
+`);
+}
+
 // src/adapters/hermes/index.ts
 var CONTENT_JSON_PREFIX = "\x00json:";
 var hermesAdapter = {
@@ -1277,7 +1419,7 @@ var lettaCodeAdapter = {
     for (const { value: row } of rows) {
       if (row.kind !== "reasoning")
         continue;
-      const sourceRecordId = nonemptyString3(row.source_message_id) ?? nonemptyString3(row.source_line_id);
+      const sourceRecordId = nonemptyString4(row.source_message_id) ?? nonemptyString4(row.source_line_id);
       if (sourceRecordId)
         reasoningRecordIds.add(sourceRecordId);
     }
@@ -1300,8 +1442,8 @@ var lettaCodeAdapter = {
         continue;
       }
       const timestamp = parseTimestamp(row.captured_at);
-      const sourceMessageId = nonemptyString3(row.source_message_id);
-      const sourceLineId = nonemptyString3(row.source_line_id);
+      const sourceMessageId = nonemptyString4(row.source_message_id);
+      const sourceLineId = nonemptyString4(row.source_line_id);
       const sourceRecordId = sourceMessageId ?? sourceLineId;
       const sourceFields = sourceRecordId ? { sourceRecordId } : {
         sourceOffset: line - 1,
@@ -1340,10 +1482,10 @@ var lettaCodeAdapter = {
         continue;
       }
       const callId = sourceLineId ?? sourceMessageId ?? `letta-code-tool-line-${line}`;
-      const name = nonemptyString3(row.name);
+      const name = nonemptyString4(row.name);
       events.push({
         type: "tool_call",
-        args: nonemptyString3(row.argsText) ?? "{}",
+        args: nonemptyString4(row.argsText) ?? "{}",
         inputLine: line,
         ...sourceFields,
         componentIndex: 0,
@@ -1378,7 +1520,7 @@ var lettaCodeAdapter = {
     };
   }
 };
-function nonemptyString3(value) {
+function nonemptyString4(value) {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 function invalidLettaCodeTranscript() {
@@ -1689,9 +1831,9 @@ var openCodeAdapter = {
         continue;
       const info = isObject(message.info) ? message.info : {};
       const role = info.role;
-      const messageId = nonemptyString4(info.id);
+      const messageId = nonemptyString5(info.id);
       const timestamp = parseTimestamp(isObject(info.time) ? info.time.created : undefined);
-      const model = nonemptyString4(info.modelID);
+      const model = nonemptyString5(info.modelID);
       const parts = Array.isArray(message.parts) ? message.parts : [];
       let messageComponentIndex = 0;
       let latestTimestamp;
@@ -1708,7 +1850,7 @@ var openCodeAdapter = {
         const ordinal = partOrdinal++;
         if (!isObject(part))
           continue;
-        const partId = nonemptyString4(part.id);
+        const partId = nonemptyString5(part.id);
         const sourceRecordId = partId ?? messageId;
         let partComponentIndex = 0;
         const emit = (event) => {
@@ -1750,8 +1892,8 @@ var openCodeAdapter = {
           const stateTime = isObject(state.time) ? state.time : {};
           const callTimestamp = orderedTimestamp(parseTimestamp(stateTime.start) ?? timestamp);
           const resultTimestamp = orderedTimestamp(parseTimestamp(stateTime.end) ?? callTimestamp);
-          const callId = nonemptyString4(part.callID);
-          const name = nonemptyString4(part.tool);
+          const callId = nonemptyString5(part.callID);
+          const name = nonemptyString5(part.tool);
           emit({
             type: "tool_call",
             args: jsonString(state.input),
@@ -1760,7 +1902,7 @@ var openCodeAdapter = {
             ...callTimestamp ? { timestamp: callTimestamp } : {},
             ...model ? { model } : {}
           });
-          const status = nonemptyString4(state.status);
+          const status = nonemptyString5(state.status);
           const output = state.output !== undefined ? stringContent2(state.output) : status === "error" ? errorContent(state.error) : undefined;
           if (output !== undefined) {
             emit({
@@ -1782,8 +1924,8 @@ var openCodeAdapter = {
         }
       }
     }
-    const cwd = nonemptyString4(sessionInfo.directory);
-    const sourceGroupId = nonemptyString4(sessionInfo.id);
+    const cwd = nonemptyString5(sessionInfo.directory);
+    const sourceGroupId = nonemptyString5(sessionInfo.id);
     const createdAt = parseTimestamp(isObject(sessionInfo.time) ? sessionInfo.time.created : undefined);
     return {
       events,
@@ -1809,7 +1951,7 @@ function parseOpenCodeDocument(transcript) {
   }
   return parsed;
 }
-function nonemptyString4(value) {
+function nonemptyString5(value) {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 function stringContent2(value) {
@@ -3110,9 +3252,31 @@ async function listDroidTrajectories(root) {
   return sortListings(items);
 }
 
-// src/adapters/deepagents/list.ts
+// src/adapters/grok-build/list.ts
 import { homedir as homedir5 } from "node:os";
 import { join as join6 } from "node:path";
+async function listGrokBuildTrajectories(root) {
+  const base = root ?? join6(homedir5(), ".grok", "sessions");
+  const items = [];
+  for (const project of safeReadDir(base)) {
+    if (!project.isDirectory)
+      continue;
+    const projectPath = join6(base, project.name);
+    for (const session of safeReadDir(projectPath)) {
+      if (!session.isDirectory)
+        continue;
+      const path = join6(projectPath, session.name, "chat_history.jsonl");
+      const listing = listingFromFile(session.name, path);
+      if (listing && (listing.sizeBytes ?? 0) > 0)
+        items.push(listing);
+    }
+  }
+  return sortListings(items);
+}
+
+// src/adapters/deepagents/list.ts
+import { homedir as homedir6 } from "node:os";
+import { join as join7 } from "node:path";
 async function listDeepAgentsTrajectories(root) {
   const path = resolveStorePath(root);
   if (!safeStat(path))
@@ -3133,13 +3297,13 @@ async function listDeepAgentsTrajectories(root) {
 }
 function resolveStorePath(root) {
   if (root === undefined)
-    return join6(homedir5(), ".deepagents", "sessions.db");
-  return root.endsWith(".db") ? root : join6(root, "sessions.db");
+    return join7(homedir6(), ".deepagents", "sessions.db");
+  return root.endsWith(".db") ? root : join7(root, "sessions.db");
 }
 
 // src/adapters/hermes/list.ts
-import { homedir as homedir6 } from "node:os";
-import { join as join7 } from "node:path";
+import { homedir as homedir7 } from "node:os";
+import { join as join8 } from "node:path";
 async function listHermesTrajectories(root) {
   const path = resolveStorePath2(root);
   if (!safeStat(path))
@@ -3166,27 +3330,27 @@ async function listHermesTrajectories(root) {
 }
 function resolveStorePath2(root) {
   if (root === undefined)
-    return join7(homedir6(), ".hermes", "state.db");
-  return root.endsWith(".db") ? root : join7(root, "state.db");
+    return join8(homedir7(), ".hermes", "state.db");
+  return root.endsWith(".db") ? root : join8(root, "state.db");
 }
 function numeric(value) {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
 // src/adapters/letta-code/list.ts
-import { homedir as homedir7 } from "node:os";
-import { join as join8 } from "node:path";
+import { homedir as homedir8 } from "node:os";
+import { join as join9 } from "node:path";
 async function listLettaCodeTrajectories(root) {
-  const base = root ?? join8(homedir7(), ".letta", "transcripts");
+  const base = root ?? join9(homedir8(), ".letta", "transcripts");
   const items = [];
   for (const agent of safeReadDir(base)) {
     if (!agent.isDirectory)
       continue;
-    const agentPath = join8(base, agent.name);
+    const agentPath = join9(base, agent.name);
     for (const conversation of safeReadDir(agentPath)) {
       if (!conversation.isDirectory)
         continue;
-      const path = join8(agentPath, conversation.name, "transcript.jsonl");
+      const path = join9(agentPath, conversation.name, "transcript.jsonl");
       const listing = listingFromFile(`${agent.name}/${conversation.name}`, path);
       if (listing && (listing.sizeBytes ?? 0) > 0)
         items.push(listing);
@@ -3197,20 +3361,20 @@ async function listLettaCodeTrajectories(root) {
 
 // src/adapters/openclaw/list.ts
 import { existsSync } from "node:fs";
-import { homedir as homedir8 } from "node:os";
-import { basename as basename4, join as join9 } from "node:path";
+import { homedir as homedir9 } from "node:os";
+import { basename as basename4, join as join10 } from "node:path";
 async function listOpenClawTrajectories(root) {
   const base = root ?? defaultStateDir();
   const items = [];
-  const agentsPath = join9(base, "agents");
+  const agentsPath = join10(base, "agents");
   for (const agent of safeReadDir(agentsPath)) {
     if (!agent.isDirectory)
       continue;
-    const sessionsPath = join9(agentsPath, agent.name, "sessions");
+    const sessionsPath = join10(agentsPath, agent.name, "sessions");
     for (const entry of safeReadDir(sessionsPath)) {
       if (!entry.isFile || !entry.name.endsWith(".jsonl"))
         continue;
-      const path = join9(sessionsPath, entry.name);
+      const path = join10(sessionsPath, entry.name);
       const listing = listingFromFile(basename4(entry.name, ".jsonl"), path);
       if (listing)
         items.push(listing);
@@ -3222,22 +3386,22 @@ function defaultStateDir() {
   const override = process.env.OPENCLAW_STATE_DIR?.trim() || process.env.CLAWDBOT_STATE_DIR?.trim();
   if (override)
     return override;
-  const current = join9(homedir8(), ".openclaw");
+  const current = join10(homedir9(), ".openclaw");
   if (existsSync(current))
     return current;
-  return join9(homedir8(), ".clawdbot");
+  return join10(homedir9(), ".clawdbot");
 }
 
 // src/adapters/openhands/list.ts
-import { homedir as homedir9 } from "node:os";
-import { join as join10 } from "node:path";
+import { homedir as homedir10 } from "node:os";
+import { join as join11 } from "node:path";
 async function listOpenHandsTrajectories(root) {
-  const base = root ?? join10(homedir9(), ".openhands", "sessions");
+  const base = root ?? join11(homedir10(), ".openhands", "sessions");
   const items = [];
   for (const entry of safeReadDir(base)) {
     if (!entry.isDirectory)
       continue;
-    const path = join10(base, entry.name);
+    const path = join11(base, entry.name);
     const facts = safeStat(path);
     items.push({
       id: entry.name,
@@ -3249,20 +3413,20 @@ async function listOpenHandsTrajectories(root) {
 }
 
 // src/adapters/pi/list.ts
-import { homedir as homedir10 } from "node:os";
-import { basename as basename5, join as join11 } from "node:path";
+import { homedir as homedir11 } from "node:os";
+import { basename as basename5, join as join12 } from "node:path";
 async function listPiTrajectories(root) {
   const base = root ?? defaultAgentDir();
   const items = [];
-  const sessionsPath = join11(base, "sessions");
+  const sessionsPath = join12(base, "sessions");
   for (const project of safeReadDir(sessionsPath)) {
     if (!project.isDirectory)
       continue;
-    const projectPath = join11(sessionsPath, project.name);
+    const projectPath = join12(sessionsPath, project.name);
     for (const entry of safeReadDir(projectPath)) {
       if (!entry.isFile || !entry.name.endsWith(".jsonl"))
         continue;
-      const path = join11(projectPath, entry.name);
+      const path = join12(projectPath, entry.name);
       const listing = listingFromFile(basename5(entry.name, ".jsonl"), path);
       if (listing)
         items.push(listing);
@@ -3274,17 +3438,17 @@ function defaultAgentDir() {
   const override = process.env.PI_CODING_AGENT_DIR?.trim();
   if (override)
     return override;
-  return join11(homedir10(), ".pi", "agent");
+  return join12(homedir11(), ".pi", "agent");
 }
 
 // src/adapters/omp/list.ts
 import { existsSync as existsSync2 } from "node:fs";
-import { homedir as homedir11 } from "node:os";
-import { basename as basename6, join as join12 } from "node:path";
+import { homedir as homedir12 } from "node:os";
+import { basename as basename6, join as join13 } from "node:path";
 async function listOmpTrajectories(root) {
   const items = [];
-  const sessionsPath = root ? join12(root, "sessions") : resolveOmpSessionsPath({
-    home: homedir11(),
+  const sessionsPath = root ? join13(root, "sessions") : resolveOmpSessionsPath({
+    home: homedir12(),
     platform: process.platform,
     env: process.env,
     exists: existsSync2
@@ -3292,11 +3456,11 @@ async function listOmpTrajectories(root) {
   for (const project of safeReadDir(sessionsPath)) {
     if (!project.isDirectory)
       continue;
-    const projectPath = join12(sessionsPath, project.name);
+    const projectPath = join13(sessionsPath, project.name);
     for (const entry of safeReadDir(projectPath)) {
       if (!entry.isFile || !entry.name.endsWith(".jsonl"))
         continue;
-      const path = join12(projectPath, entry.name);
+      const path = join13(projectPath, entry.name);
       const listing = listingFromFile(basename6(entry.name, ".jsonl"), path);
       if (listing)
         items.push(listing);
@@ -3306,18 +3470,18 @@ async function listOmpTrajectories(root) {
 }
 function resolveOmpSessionsPath(options) {
   const profile = resolveProfile(options.env.OMP_PROFILE, options.env.PI_PROFILE);
-  const configRoot = join12(options.home, options.env.PI_CONFIG_DIR || ".omp", ...profile ? ["profiles", profile] : []);
+  const configRoot = join13(options.home, options.env.PI_CONFIG_DIR || ".omp", ...profile ? ["profiles", profile] : []);
   const agentOverride = profile ? undefined : options.env.PI_CODING_AGENT_DIR?.trim() || undefined;
-  const agentDir = agentOverride ?? join12(configRoot, "agent");
+  const agentDir = agentOverride ?? join13(configRoot, "agent");
   if (agentOverride === undefined && (options.platform === "linux" || options.platform === "darwin")) {
     const xdgData = options.env.XDG_DATA_HOME?.trim();
     if (xdgData) {
-      const xdgRoot = join12(xdgData, "omp", ...profile ? ["profiles", profile] : []);
+      const xdgRoot = join13(xdgData, "omp", ...profile ? ["profiles", profile] : []);
       if (options.exists(xdgRoot))
-        return join12(xdgRoot, "sessions");
+        return join13(xdgRoot, "sessions");
     }
   }
-  return join12(agentDir, "sessions");
+  return join13(agentDir, "sessions");
 }
 function resolveProfile(ompProfile, piProfile) {
   const value = (ompProfile !== undefined ? ompProfile : piProfile)?.trim();
@@ -3336,6 +3500,7 @@ var LISTERS = {
   "claude-code": listClaudeCodeTrajectories,
   codex: listCodexTrajectories,
   droid: listDroidTrajectories,
+  "grok-build": listGrokBuildTrajectories,
   deepagents: listDeepAgentsTrajectories,
   hermes: listHermesTrajectories,
   "letta-code": listLettaCodeTrajectories,
@@ -3415,6 +3580,7 @@ var ADAPTERS = {
   cursor: cursorAdapter,
   droid: droidAdapter,
   "gemini-cli": geminiCliAdapter,
+  "grok-build": grokBuildAdapter,
   hermes: hermesAdapter,
   "letta-code": lettaCodeAdapter,
   openclaw: openClawAdapter,

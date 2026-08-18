@@ -103,6 +103,22 @@ beforeAll(() => {
     `{"type":"session"}\n`,
   );
 
+  // grok-build: <sessions>/<escaped-cwd>/<sessionId>/chat_history.jsonl
+  const grokSession = join(base, "grok", "%2Ftmp%2Fdemo", "sess-new");
+  mkdirSync(grokSession, { recursive: true });
+  const grokNew = join(grokSession, "chat_history.jsonl");
+  writeFileSync(grokNew, `{"type":"user"}\n`);
+  utimesSync(grokNew, new Date("2026-07-03T10:00:00Z"), new Date("2026-07-03T10:00:00Z"));
+  const grokOldDir = join(base, "grok", "%2Ftmp%2Fdemo", "sess-old");
+  mkdirSync(grokOldDir, { recursive: true });
+  const grokOld = join(grokOldDir, "chat_history.jsonl");
+  writeFileSync(grokOld, `{"type":"user"}\n`);
+  utimesSync(grokOld, new Date("2026-07-01T10:00:00Z"), new Date("2026-07-01T10:00:00Z"));
+  const grokEmpty = join(base, "grok", "%2Ftmp%2Fdemo", "sess-empty");
+  mkdirSync(grokEmpty, { recursive: true });
+  writeFileSync(join(grokEmpty, "chat_history.jsonl"), "");
+  writeFileSync(join(grokSession, "events.jsonl"), `{"type":"turn_started"}\n`);
+
   // openhands: one directory per session.
   mkdirSync(join(base, "openhands", "sess-1"), { recursive: true });
   mkdirSync(join(base, "openhands", "sess-2"), { recursive: true });
@@ -228,6 +244,16 @@ describe("listTrajectories", () => {
       "2026-07-24T06-21-03-508Z_019f92c8",
     ]);
     expect(result.items[0]?.path.endsWith(".jsonl")).toBe(true);
+  });
+
+  test("lists grok-build chat_history files and skips empty logs", async () => {
+    const result = await listTrajectories({
+      source: "grok-build",
+      root: join(base, "grok"),
+    });
+    expect(result.items.map((item) => item.id)).toEqual(["sess-new", "sess-old"]);
+    expect(result.items[0]?.path.endsWith("chat_history.jsonl")).toBe(true);
+    expect(result.items[0]?.updatedAt).toBe("2026-07-03T10:00:00.000Z");
   });
 
   test("lists openhands session directories", async () => {

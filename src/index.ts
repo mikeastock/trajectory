@@ -4,6 +4,7 @@ import { copilotCliAdapter } from "./adapters/copilot-cli/index.js";
 import { cursorAdapter } from "./adapters/cursor/index.js";
 import { droidAdapter } from "./adapters/droid/index.js";
 import { geminiCliAdapter } from "./adapters/gemini-cli/index.js";
+import { grokBuildAdapter } from "./adapters/grok-build/index.js";
 import { hermesAdapter } from "./adapters/hermes/index.js";
 import { lettaCodeAdapter } from "./adapters/letta-code/index.js";
 import { openClawAdapter } from "./adapters/openclaw/index.js";
@@ -36,6 +37,7 @@ const ADAPTERS: Record<TranscriptTrajectorySource, SourceAdapter> = {
   cursor: cursorAdapter,
   droid: droidAdapter,
   "gemini-cli": geminiCliAdapter,
+  "grok-build": grokBuildAdapter,
   hermes: hermesAdapter,
   "letta-code": lettaCodeAdapter,
   openclaw: openClawAdapter,

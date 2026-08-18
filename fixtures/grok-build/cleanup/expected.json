@@ -1,0 +1,66 @@
+{
+  "records": [
+    {
+      "role": "meta",
+      "source": "grok-build",
+      "model": "grok-4"
+    },
+    {
+      "role": "user",
+      "content": "Run the failing command.\n[image]",
+      "timestamp": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_err",
+          "name": "bash",
+          "args": "{\"command\":\"false\"}"
+        }
+      ],
+      "timestamp": "2026-01-01T00:00:15.000Z"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "backend_1",
+          "name": "web_search",
+          "args": "{\"query\":\"docs\"}"
+        }
+      ],
+      "timestamp": "2026-01-01T00:00:30.000Z"
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_err",
+      "content": "command failed\n[image]",
+      "timestamp": "2026-01-01T00:00:45.000Z"
+    }
+  ],
+  "diagnostics": [
+    {
+      "code": "invalid_json_line",
+      "message": "Skipped invalid JSON on line 1.",
+      "inputLine": 1
+    },
+    {
+      "code": "injected_context_dropped",
+      "message": "Dropped Grok Build injected user content on line 3.",
+      "inputLine": 3
+    },
+    {
+      "code": "noise_record_dropped",
+      "message": "Skipped unsupported Grok Build row on line 6.",
+      "inputLine": 6
+    },
+    {
+      "code": "timestamps_synthesized",
+      "message": "Synthesized timestamps for 4 normalized records.",
+      "count": 4
+    }
+  ]
+}
